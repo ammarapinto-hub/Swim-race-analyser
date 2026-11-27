@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swim Race Analyser</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a race-analysis bench for coaches: precise, frame-accurate, calm.
+   IDEA: the pool deck timing console: lanes, a start signal, splits at the wall, lane-rope colours.
+   PICTURE: the video stage with its transport bar, and the lane console beside it.
+   COLOUR and TYPE: pool blue field, white deck, lane colours from a validated categorical set; Barlow Condensed figures + Barlow.
+   LAYOUT: blue header, video left + marking console right, event log, then statistics in tabs. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#061624);--ink:light-dark(#0a2236,#e6f1fb);--mut:light-dark(#4f6578,#8ea7bd);
+--pool:light-dark(#0b6fc2,#0b4f8f);--deep:light-dark(#08467e,#062c52);--line:light-dark(#dbe5ee,#173450);--card:light-dark(#f4f8fb,#0b2238);
+--c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888);--c4:light-dark(#f2a600,#d28e05);
+--c5:light-dark(#ee7fac,#e24d8b);--c6:light-dark(#008a17,#0aac23);--c7:light-dark(#6a4ce2,#9887ef);--c8:light-dark(#ec4647,#eb6263);
+--good:light-dark(#0b6fc2,#53b1ff);--warn:light-dark(#c98f00,#ffc93c);--bad:light-dark(#d9332a,#ff6a5c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3vw,44px) max(4vw,14px)}
+.wrap{max-width:1240px;margin:0 auto}
+.fig{position:relative;min-height:320px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}
+header{background:var(--pool);color:#fff;position:relative;padding-bottom:clamp(28px,3.5vw,48px)}
+header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:10px;background:repeating-linear-gradient(90deg,#e8392b 0 22px,#fff 22px 44px,#f5b700 44px 66px,#fff 66px 88px)}
+h1{font:700 clamp(32px,5vw,48px)/1.05 "Barlow Condensed",sans-serif;margin:0 0 6px}
+h2{font:700 26px/1.1 "Barlow Condensed",sans-serif;margin:0 0 12px}
+h3{font:700 19px/1.15 "Barlow Condensed",sans-serif;margin:0 0 8px}
+header p{margin:0;max-width:70ch;opacity:.93}
+button,select,.btn{font:600 15px Barlow,sans-serif;min-height:44px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+button:hover{border-color:var(--mut)}button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,select:focus-visible,textarea:focus-visible,.btn:focus-within{outline:3px solid #f5b700;outline-offset:2px}
+.btn{position:relative}.btn input{position:absolute;opacity:0;width:1px;height:1px}
+kbd{font:600 12px Barlow;border:1px solid currentColor;border-radius:4px;padding:0 5px;opacity:.7}
+.main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:clamp(18px,2.5vw,32px);align-items:start}
+.stage{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:linear-gradient(180deg,var(--pool),var(--deep));display:grid;place-items:center;color:#fff;text-align:center}
+.stage::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 11.5%,rgba(255,255,255,.14) 11.5% 12.5%);pointer-events:none}
+.stage .ph{position:relative;max-width:34ch;padding:16px}.stage .ph strong{display:block;font:700 26px "Barlow Condensed";margin-bottom:4px}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;display:none}
+.stage.v video{display:block}.stage.v .ph{display:none}
+.clock{position:absolute;left:10px;top:10px;background:rgba(0,0,0,.62);color:#fff;border-radius:8px;padding:4px 10px;font:700 20px "Barlow Condensed";font-variant-numeric:tabular-nums;white-space:nowrap;z-index:2}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.row .sp{flex:1}
+.panel{background:var(--card);border-radius:14px;padding:16px}
+.panel+.panel{margin-top:14px}
+.grid2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+label.f{display:grid;gap:4px;font-size:14px;font-weight:600}label.f select{width:100%}
+textarea{width:100%;font:15px/1.45 Barlow,sans-serif;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--bg);color:var(--ink);resize:vertical}
+.sig{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.sig output{flex:1 1 12em;font-weight:600}
+.lanes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+.lane{border-left:6px solid var(--lc);padding:4px 10px;min-height:48px;flex-direction:column;align-items:flex-start;gap:0;line-height:1.15}
+.lane small{font-weight:500;color:var(--mut);font-size:13px}
+.lane[aria-pressed=true] small{color:inherit;opacity:.8}
+.pads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pad{min-height:58px;flex-direction:column;gap:2px;font-size:16px}
+.pad.hit{background:var(--lc);color:#fff;border-color:var(--lc)}
+.pad.main1{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.hint{color:var(--mut);font-size:14px;margin:10px 0 0}
+.sample{background:color-mix(in srgb,#f5b700 22%,var(--bg));border-radius:9px;padding:8px 12px;font-size:14px;margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sample button{min-height:36px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-size:14px;color:var(--mut);font-weight:600;position:sticky;top:0;background:var(--bg)}
+th:first-child,td:first-child{text-align:left}
+td small{display:block;color:var(--mut);font-size:13px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:var(--lc)}
+.log{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.log tr{cursor:pointer}.log tr:hover td{background:var(--card)}
+.log td:nth-child(n+4),.log th:nth-child(n+4){text-align:left}.log button{min-height:32px;padding:0 9px;border-color:transparent;background:transparent}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:2px solid var(--line);margin-bottom:16px}
+.tabs button{border:0;border-radius:9px 9px 0 0;background:transparent;margin-bottom:-2px;border-bottom:3px solid transparent;flex:none}
+.tabs button[aria-selected=true]{border-bottom-color:var(--pool);color:var(--pool)}
+:root[data-theme=dark] .tabs button[aria-selected=true]{color:#53b1ff;border-bottom-color:#53b1ff}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mut);margin:0 0 6px}
+svg text{font:13px Barlow,sans-serif;fill:var(--mut)}svg .lbl{fill:var(--ink);font-weight:600}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:14px;box-shadow:0 8px 22px rgba(0,0,0,.16);z-index:3;min-width:150px}
+.tip div{display:flex;justify-content:space-between;gap:14px;white-space:nowrap}.tip b{font-variant-numeric:tabular-nums}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.card{border:1px solid var(--line);border-top:6px solid var(--lc);border-radius:12px;padding:14px 16px}
+.card .sc{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.card .sc b{font:700 54px/1 "Barlow Condensed";font-variant-numeric:tabular-nums}
+.card .lv{font-weight:600}.card .lv small{display:block;color:var(--mut);font-weight:500}
+.meter{display:grid;grid-template-columns:6.5em minmax(0,1fr) 2.2em;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.meter .tr{height:10px;border-radius:5px;background:var(--card);overflow:hidden}.meter i{display:block;height:100%;border-radius:5px}
+.meter b{text-align:right}.na{opacity:.45}
+.card ul{margin:10px 0 0;padding-left:18px;font-size:15px}.card li+li{margin-top:4px}
+.note{color:var(--mut);font-size:14px;max-width:85ch}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;display:none;z-index:9;max-width:calc(100% - 24px)}
+.toast.on{display:block}
+[hidden]{display:none!important}
+@media(max-width:940px){.main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.stage .ph{font-size:13px;padding-top:44px}.stage .ph strong{font-size:20px}.clock{font-size:16px}.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:13px}.pad{min-height:54px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>Swim race analyser</h1>
+  <p>Load a race video, mark the start signal, each swimmer's take-off, splits, hand entries, breaths and kicks frame by frame. The analyser turns the marks into splits, speed, stroke rate, distance per cycle, breathing, kick and a performance rating for every lane.</p>
+</div></header>
+
+<section class="band"><div class="wrap main">
+  <div>
+    <div class="stage" id="stage">
+      <div class="clock" id="clock">0:00.000 · frame 0</div>
+      <div class="ph"><strong>Load a race video</strong>Mark it frame by frame. With no video loaded, marks use a stopwatch that starts at your first mark, for timing live on the pool deck.</div>
+      <video id="vid" playsinline preload="metadata"></video>
+    </div>
+    <div class="row">
+      <label class="btn">Load video<input type="file" id="file" accept="video/*"></label>
+      <button id="play" data-v>Play <kbd>Space</kbd></button>
+      <button data-j="-10" data-v>−10 s</button><button data-j="-1" data-v>−1 s</button><button data-j="-0.1" data-v>−0.1 s</button>
+      <button data-fr="-1" data-v aria-label="Previous frame">◀ frame</button><button data-fr="1" data-v aria-label="Next frame">frame ▶</button>
+      <button data-j="0.1" data-v>+0.1 s</button><button data-j="1" data-v>+1 s</button><button data-j="10" data-v>+10 s</button>
+    </div>
+    <div class="row">
+      <select id="speed" aria-label="Playback speed" data-v><option>0.25</option><option>0.5</option><option>0.75</option><option selected>1</option><option>1.5</option><option>2</option></select>
+      <select id="fps" aria-label="Frame rate"><option value="24">24 fps</option><option value="25">25 fps</option><option value="30" selected>30 fps</option><option value="50">50 fps</option><option value="60">60 fps</option></select>
+      <button id="mute" data-v aria-pressed="false">Mute</button>
+      <button id="ptA" data-v>Point A</button><button id="ptB" data-v>Point B</button>
+      <button id="loop" data-v aria-pressed="false">Loop A–B</button>
+      <button id="toGun" data-v>Jump to signal</button>
+      <button id="unload" data-v>Use stopwatch</button>
+    </div>
+    <p class="hint">Keys: <kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> one frame · <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> one second · <kbd>1</kbd>–<kbd>8</kbd> select lane · <kbd>Shift</kbd>+lane number marks that swimmer's start · <kbd>G</kbd> signal · <kbd>S</kbd> start · <kbd>Enter</kbd> next split · <kbd>L</kbd>/<kbd>R</kbd> hand entry · <kbd>B</kbd> breath · <kbd>K</kbd> kick · <kbd>Z</kbd> undo in lane.</p>
+  </div>
+
+  <div>
+    <div class="sample" id="sampNote"><span>Showing a sample race: 3 swimmers, 100 m freestyle, 50 m pool, no video.</span><button id="clearAll2">Clear and start</button></div>
+    <div class="panel">
+      <h3>Race</h3>
+      <div class="grid2">
+        <label class="f">Stroke<select id="stroke"><option value="free">Freestyle</option><option value="back">Backstroke</option><option value="breast">Breaststroke</option><option value="fly">Butterfly</option></select></label>
+        <label class="f">Distance<select id="race"><option>50</option><option selected>100</option><option>200</option><option>400</option><option>800</option><option>1500</option></select></label>
+        <label class="f">Pool<select id="pool"><option value="25">25 m</option><option value="50" selected>50 m</option></select></label>
+        <label class="f">Split every<select id="split"><option value="5">5 m</option><option value="10">10 m</option><option value="25" selected>25 m</option><option value="50">50 m</option></select></label>
+        <label class="f">Category<select id="cat"><option value="m">Men</option><option value="w">Women</option></select></label>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Swimmers</h3>
+      <textarea id="names" rows="3" aria-label="Swimmer names, one per line, in lane order"></textarea>
+      <div class="row"><button id="saveNames">Save names</button><span class="hint" style="margin:0">One per line; line 1 is lane 1. Up to 8.</span></div>
+    </div>
+    <div class="panel">
+      <h3>Start signal</h3>
+      <div class="sig"><output id="sigOut">Not marked yet</output><button id="markGun">Mark signal <kbd>G</kbd></button><button id="clrGun">Clear</button></div>
+      <p class="hint">Find the beep by sound: the frame where the start sound begins.</p>
+    </div>
+    <div class="panel">
+      <h3>Lane</h3>
+      <div class="lanes" id="lanes" role="group" aria-label="Select lane"></div>
+      <div class="pads" id="pads">
+        <button class="pad" data-m="start">Start <kbd>S</kbd></button>
+        <button class="pad main1" data-m="split" id="splitBtn">Split <kbd>Enter</kbd></button>
+        <button class="pad" data-m="b">Breath <kbd>B</kbd></button>
+        <button class="pad" data-m="L" id="padL">Left hand <kbd>L</kbd></button>
+        <button class="pad" data-m="R" id="padR">Right hand <kbd>R</kbd></button>
+        <button class="pad" data-m="k">Kick <kbd>K</kbd></button>
+      </div>
+      <div class="row"><button id="undo">Undo last <kbd>Z</kbd></button><button id="clrLane">Clear lane</button></div>
+      <p class="hint" id="padHint"></p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Event list</h2>
+  <div class="log"><table><thead><tr><th>Time</th><th>Frame</th><th>Lane</th><th>Swimmer</th><th>Event</th><th><span hidden>Delete</span></th></tr></thead><tbody id="log"></tbody></table></div>
+  <p class="hint">Click a row to jump the video there.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Statistics</h2>
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-t="splits" aria-selected="true">Splits</button>
+    <button role="tab" data-t="speed" aria-selected="false">Speed</button>
+    <button role="tab" data-t="strokes" aria-selected="false">Strokes</button>
+    <button role="tab" data-t="bk" aria-selected="false">Breathing and kick</button>
+    <button role="tab" data-t="perf" aria-selected="false">Performance</button>
+    <button role="tab" data-t="data" aria-selected="false">Data</button>
+  </div>
+  <div data-p="splits"><div class="scroll"><table id="tSplits"></table></div><p class="note">Cumulative time from the start signal, with the time for each segment below it. Reaction time is from the signal to the swimmer leaving the block.</p></div>
+  <div data-p="speed" hidden>
+    <div class="legend" id="lgSpeed"></div>
+    <div class="fig"><svg id="chSpeed" role="img" aria-label="Speed per segment by distance"></svg><div class="tip" hidden></div></div>
+    <div class="scroll"><table id="tSpeed"></table></div>
+    <p class="note">Segment speed = segment distance ÷ segment time. The first segment includes the reaction, dive and underwater phase.</p>
+  </div>
+  <div data-p="strokes" hidden>
+    <div class="legend" id="lgSR"></div>
+    <div class="fig"><svg id="chSR" role="img" aria-label="Stroke rate by distance"></svg><div class="tip" hidden></div></div>
+    <div class="scroll"><table id="tStrokes"></table></div>
+    <p class="note" id="strokeNote"></p>
+  </div>
+  <div data-p="bk" hidden><div class="scroll"><table id="tBK"></table></div><p class="note">Breathing counts the hand entries between consecutive breaths, leaving out breaths either side of a wall. Kicks can be marked in short bursts: rates come from the typical gap between marks, so pauses are ignored.</p></div>
+  <div data-p="perf" hidden><div class="cards" id="cards"></div>
+    <p class="note">Scores compare each swimmer with approximate guide ranges for competitive swimmers in this event and with world-class average race speed (starts and turns included; women's taken as 90% of men's). Speed weighs 55% and technique 45%. Without a final time, speed is taken from the splits marked so far. Treat the score as a coaching guide, not an official standard.</p></div>
+  <div data-p="data" hidden>
+    <textarea id="csv" rows="8" aria-label="Marks as CSV" style="font-family:ui-monospace,Menlo,monospace;font-size:14px"></textarea>
+    <div class="row"><button id="copy">Copy CSV</button><label class="btn">Load CSV file<input type="file" id="csvFile" accept=".csv,text/csv,text/plain"></label><button id="impText">Add rows from the box</button><button id="clearAll">Clear all</button></div>
+    <p class="note">Format: <code>lane,event,time_s</code>, with lane 0 for the start signal. Loading adds to the marks already here.</p>
+  </div>
+</div></section>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id),Q=s=>[...document.querySelectorAll(s)];
+const vid=$('vid');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const col=i=>`var(--c${i%8+1})`;
+const EV={start:'Start',split:'Split',L:'Left hand',R:'Right hand',b:'Breath',k:'Kick'};
+const REF={
+ free:{50:[54,64,1.8,2.2,2.33,2,5,5,7],100:[48,56,1.9,2.4,2.1,1.5,2.5,5,7],200:[42,50,2.0,2.5,1.94,1,2,3.5,7],400:[38,46,2.0,2.5,1.8,1,2,1.5,7],800:[36,44,1.95,2.45,1.74,1,2,1.5,7],1500:[34,44,1.95,2.45,1.7,1,2,1.5,7]},
+ back:{50:[50,58,1.8,2.2,2.08,.8,2,5,7],100:[44,52,1.9,2.4,1.92,.8,2,5,7],200:[38,46,2.0,2.5,1.75,.8,2,3.5,7]},
+ breast:{50:[54,64,1.6,2.0,1.89,.9,2,.85,1.2],100:[44,54,1.75,2.15,1.74,.9,1.2,.85,1.2],200:[32,42,1.9,2.4,1.59,.9,1.2,.85,1.2]},
+ fly:{50:[56,64,1.7,2.1,2.21,1.5,3,1.7,2.3],100:[48,56,1.8,2.2,2.0,1,2,1.7,2.3],200:[42,50,1.85,2.3,1.79,.9,2,1.7,2.3]}};
+
+let S={cfg:{stroke:'free',race:100,pool:50,split:25,fps:30,cat:'m'},names:[],gun:null,marks:[],sample:false};
+let sel=0,nextId=1,hasVid=false,sw0=null,ptA=null,ptB=null,tab='splits',ST=[];
+
+const med=a=>{if(!a.length)return NaN;const b=[...a].sort((x,y)=>x-y),m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2};
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const fin=v=>Number.isFinite(v);
+const f1=v=>fin(v)?v.toFixed(1):'–',f2=v=>fin(v)?v.toFixed(2):'–';
+const tms=t=>{if(!fin(t))return'–';const neg=t<0;t=Math.abs(t);const m=Math.floor(t/60),s=t-m*60;return(neg?'−':'')+m+':'+(s<10?'0':'')+s.toFixed(3)};
+const tsp=t=>{if(!fin(t))return'–';const m=Math.floor(t/60),s=t-m*60;return m?m+':'+(s<10?'0':'')+s.toFixed(2):s.toFixed(2)};
+const arms=()=>S.cfg.stroke=='free'||S.cfg.stroke=='back';
+const nSplits=()=>Math.ceil(S.cfg.race/S.cfg.split);
+const distOf=i=>Math.min((i+1)*S.cfg.split,S.cfg.race);
+const snap=t=>Math.round(t*S.cfg.fps)/S.cfg.fps;
+const frameOf=t=>Math.round(t*S.cfg.fps);
+const lanes=()=>S.names.length;
+let tt;function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),3500)}
+
+function now(){
+  if(hasVid)return snap(vid.currentTime);
+  if(sw0==null){if(S.sample)clearAll(true);const last=Math.max(S.gun??0,...S.marks.map(m=>m.t),0);sw0=performance.now()-(S.marks.length||S.gun!=null?last+2:0)*1000}
+  return +((performance.now()-sw0)/1000).toFixed(3)}
+
+function mark(l,y){
+  if(l>=lanes())return;
+  if(y=='split'&&S.marks.filter(m=>m.l==l&&m.y=='split').length>=nSplits()){toast('All splits for this lane are marked');return}
+  if(y=='start'&&S.marks.some(m=>m.l==l&&m.y=='start')){S.marks=S.marks.filter(m=>!(m.l==l&&m.y=='start'))}
+  const t=now();S.marks.push({id:nextId++,l,y,t});S.sample=false;
+  const p=document.querySelector(`.pad[data-m="${y}"]`);if(p&&l==sel){p.classList.add('hit');setTimeout(()=>p.classList.remove('hit'),130)}
+  render()}
+function markGun(){S.gun=now();S.sample=false;render()}
+function undo(){const lm=S.marks.filter(m=>m.l==sel);if(!lm.length)return;const id=Math.max(...lm.map(m=>m.id));S.marks=S.marks.filter(m=>m.id!==id);render()}
+function clearAll(silent){S.marks=[];S.gun=null;S.sample=false;sw0=null;if(!silent)render()}
+
+/* ---------- analysis ---------- */
+function rate(ts){
+  const d=[];for(let i=1;i<ts.length;i++)d.push(ts[i]-ts[i-1]);
+  const m=med(d);if(!(m>0))return null;const keep=d.filter(x=>x<m*2.2&&x>m*.4);if(!keep.length)return null;
+  const mk=mean(keep);return{rate:60/med(keep),cv:Math.sqrt(mean(keep.map(x=>(x-mk)**2)))/mk*100}}
+function laneStats(l){
+  const M=S.marks.filter(m=>m.l==l),T=y=>M.filter(m=>m.y==y).map(m=>m.t).sort((a,b)=>a-b);
+  const st=T('start')[0],sp=T('split').slice(0,nSplits()),g=S.gun,t0=g!=null?g:st!=null?st:null,cpt=arms()?.5:1;
+  const rt=g!=null&&st!=null?st-g:NaN;
+  const segs=[];let pT=t0,pD=0;
+  sp.forEach((t,i)=>{const d=distOf(i),seg=pT!=null?t-pT:NaN;segs.push({d,d0:pD,a:pT,b:t,cum:t0!=null?t-t0:NaN,seg,v:(d-pD)/seg});pT=t;pD=d});
+  const final=sp.length==nSplits()&&segs.length?segs[segs.length-1].cum:NaN;
+  const H=[...T('L'),...T('R')].sort((a,b)=>a-b),B=T('b'),K=T('k');
+  const sr=rate(H),SR=sr?sr.rate*cpt:NaN;
+  segs.forEach(s=>{const h=s.a!=null?H.filter(t=>t>=s.a&&t<=s.b):[],r=rate(h);s.sr=r?r.rate*cpt:NaN;s.dpc=s.v*60/s.sr;s.n=h.length});
+  const dv0=segs.filter(s=>fin(s.dpc)),dv=dv0.length>1?dv0.filter(s=>s.d0>0):dv0,wsum=dv.reduce((a,s)=>a+s.d-s.d0,0);
+  const last=segs[segs.length-1],vAvg=last&&fin(last.cum)?last.d/last.cum:NaN;
+  const DPC=wsum?dv.reduce((a,s)=>a+s.dpc*(s.d-s.d0),0)/wsum:(fin(vAvg)&&fin(SR)?vAvg*60/SR:NaN);
+  const walls=segs.filter(s=>s.d%S.cfg.pool==0).map(s=>s.b);
+  const spb=[];for(let i=1;i<B.length;i++){if(walls.some(w=>w>B[i-1]&&w<B[i]))continue;const n=H.filter(t=>t>B[i-1]&&t<=B[i]).length;if(n>0&&n<=12)spb.push(n)}
+  const hg={};spb.forEach(n=>hg[n]=(hg[n]||0)+1);let mode=NaN,mc=0;for(const k in hg)if(hg[k]>mc){mc=hg[k];mode=+k}
+  const br=rate(B),kr=rate(K),bpm=br?br.rate:NaN,kpm=kr?kr.rate:NaN,kpc=kpm/SR;
+  return{l,name:S.names[l],st,rt,segs,final,vAvg,SR,cv:sr?sr.cv:NaN,DPC,nH:H.length,nB:B.length,nK:K.length,mode,bpm,kpm,kpc,hasMarks:M.length>0}}
+
+/* ---------- performance ---------- */
+const clamp=v=>Math.max(0,Math.min(100,v)),inR=(v,lo,hi,p)=>v>=lo&&v<=hi?100:clamp(100-p*(v<lo?lo-v:v-hi));
+function refFor(){const R=REF[S.cfg.stroke],ks=Object.keys(R).map(Number);const k=ks.reduce((a,b)=>Math.abs(b-S.cfg.race)<Math.abs(a-S.cfg.race)?b:a);return{k,r:R[k]}}
+function perf(s){
+  const {k,r}=refFor(),[sl,sh,dl,dh,wv,bl,bh,kl,kh]=r,w=S.cfg.cat=='w'?.9:1,wcv=wv*w,A=arms();
+  const v=fin(s.final)?S.cfg.race/s.final:s.vAvg,cpb=s.bpm>0?s.SR/s.bpm:NaN;
+  const c={speed:fin(v)?clamp((v/wcv-.5)/.5*100):NaN,tempo:fin(s.SR)?inR(s.SR,sl,sh,7):NaN,eff:fin(s.DPC)?clamp(100*(s.DPC-(dl-.6))/.6):NaN,
+    breath:fin(cpb)?inR(cpb,bl,bh,A?40:60):NaN,kick:fin(s.kpc)?inR(s.kpc,kl,kh,A?20:70):NaN};
+  const tech=['tempo','eff','breath','kick'].map(x=>c[x]).filter(fin),tS=tech.length?mean(tech):NaN;
+  const score=fin(c.speed)?(fin(tS)?.55*c.speed+.45*tS:c.speed):tS;
+  const q=v/wcv,lvl=!fin(q)?'Technique only':q>=.95?'World class':q>=.88?'National level':q>=.8?'Strong club / regional':q>=.7?'Club competitive':q>=.58?'Fitness swimmer':'Developing swimmer';
+  const m=A?2:1,u=A?'strokes':'cycles',tips=[];
+  if(c.speed<75)tips.push([c.speed,`Speed ${f2(v)} m/s is ${Math.round(q*100)}% of world-class race pace.`]);
+  if(c.tempo<100)tips.push([c.tempo,`Stroke rate ${f1(s.SR)}/min is ${s.SR<sl?'below':'above'} the ${sl}–${sh} range for a ${k} m.`]);
+  if(c.eff<100)tips.push([c.eff,`Distance per cycle ${f2(s.DPC)} m is short of the ${dl}–${dh} m target: work on catch and body line.`]);
+  if(c.breath<100)tips.push([c.breath,`Breathing every ${f1(cpb*m)} ${u} is ${cpb<bl?'frequent':'sparse'} for this event (typical ${f1(bl*m)}–${f1(bh*m)}).`]);
+  if(c.kick<100)tips.push([c.kick,`${f1(s.kpc)} kicks per cycle is ${s.kpc<kl?'light':'busier than needed'} (typical ${kl}–${kh}).`]);
+  tips.sort((a,b)=>a[0]-b[0]);
+  return{v,q,c,score,lvl,tips:tips.slice(0,3).map(t=>t[1]),proj:!fin(s.final)&&fin(v)}}
+
+/* ---------- charts ---------- */
+function niceStep(r,n){const raw=r/n,p=10**Math.floor(Math.log10(raw)),f=raw/p;return(f<1.5?1:f<3?2:f<7?5:10)*p}
+function lineChart(id,series,o){
+  const s=$(id),W=s.clientWidth,H=s.clientHeight,tip=s.parentNode.querySelector('.tip');if(!W)return;
+  const pts=series.flatMap(q=>q.pts);tip.hidden=true;
+  if(!pts.length){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">${o.empty}</text>`;s.onpointermove=s.onpointerleave=null;return}
+  const nar=W<520,direct=series.length<=4&&!nar,pl=nar?40:50,pr=direct?120:16,pt=14,pb=40;
+  let lo=Math.min(...pts.map(p=>p[1])),hi=Math.max(...pts.map(p=>p[1]));const pad=(hi-lo)*.18||Math.max(.5,hi*.05);lo-=pad;hi+=pad;
+  const ys=niceStep(hi-lo,4);lo=Math.floor(lo/ys)*ys;hi=Math.ceil(hi/ys)*ys;
+  const X=v=>pl+v/o.xmax*(W-pl-pr),Y=v=>pt+(1-(v-lo)/(hi-lo))*(H-pt-pb);
+  let h='';
+  for(let v=lo;v<=hi+1e-9;v+=ys)h+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pl-8}" y="${Y(v)+4}" text-anchor="end">${+v.toFixed(2)}</text>`;
+  const xs=niceStep(o.xmax,nar?3:6);for(let v=0;v<=o.xmax+1e-9;v+=xs)h+=`<text x="${X(v)}" y="${H-pb+18}" text-anchor="middle">${v} m</text>`;
+  h+=`<text x="${(pl+W-pr)/2}" y="${H-4}" text-anchor="middle">${o.xl}</text><text x="${pl}" y="${pt-2}" style="display:none"></text>`;
+  for(let v=S.cfg.pool;v<o.xmax;v+=S.cfg.pool)h+=`<line x1="${X(v)}" x2="${X(v)}" y1="${pt}" y2="${H-pb}" stroke="var(--mut)" stroke-dasharray="3 4" opacity=".5"/>`;
+  series.forEach(q=>{if(!q.pts.length)return;
+    h+=`<polyline fill="none" stroke="${q.c}" stroke-width="2" stroke-linejoin="round" points="${q.pts.map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')}"/>`;
+    h+=q.pts.map(p=>`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4.5" fill="${q.c}" stroke="var(--bg)" stroke-width="2"/>`).join('')});
+  if(direct){const L=series.filter(q=>q.pts.length).map(q=>({n:q.n,y:Y(q.pts[q.pts.length-1][1]),x:X(q.pts[q.pts.length-1][0])})).sort((a,b)=>a.y-b.y);
+    for(let i=1;i<L.length;i++)if(L[i].y-L[i-1].y<16)L[i].y=L[i-1].y+16;
+    L.forEach(z=>h+=`<text class="lbl" x="${z.x+10}" y="${z.y+4}">${esc(z.n.length>14?z.n.slice(0,13)+'…':z.n)}</text>`)}
+  h+=`<line id="${id}x" x1="0" x2="0" y1="${pt}" y2="${H-pb}" stroke="var(--ink)" opacity="0"/>`;
+  s.innerHTML=h;
+  const XS=[...new Set(pts.map(p=>p[0]))].sort((a,b)=>a-b);
+  s.onpointermove=e=>{const r=s.getBoundingClientRect(),mx=e.clientX-r.left,xv=XS.reduce((a,b)=>Math.abs(X(b)-mx)<Math.abs(X(a)-mx)?b:a);
+    const ln=$(id+'x');ln.setAttribute('x1',X(xv));ln.setAttribute('x2',X(xv));ln.setAttribute('opacity','.35');
+    const rows=series.map(q=>{const p=q.pts.find(z=>z[0]==xv);return p?`<div><span><span class="sw" style="--lc:${q.c}"></span>${esc(q.n)}</span><b>${o.fmt(p[1])}</b></div>`:''}).join('');
+    tip.innerHTML=`<div style="font-weight:600;margin-bottom:4px">${esc(o.tipT(xv))}</div>${rows}`;tip.hidden=false;
+    const tw=tip.offsetWidth,left=X(xv)+14+tw>W?X(xv)-14-tw:X(xv)+14;tip.style.left=Math.max(0,left)+'px';tip.style.top=pt+'px'};
+  s.onpointerleave=()=>{tip.hidden=true;const ln=$(id+'x');if(ln)ln.setAttribute('opacity','0')}}
+function legend(id,list){$(id).innerHTML=list.map(s=>`<span><span class="sw" style="--lc:${col(s.l)}"></span>${esc(s.name)}</span>`).join('')}
+
+/* ---------- render ---------- */
+function renderLanes(){
+  $('lanes').innerHTML=S.names.map((n,i)=>{const k=S.marks.filter(m=>m.l==i&&m.y=='split').length;return`<button class="lane" style="--lc:${col(i)}" data-l="${i}" aria-pressed="${i==sel}">${i+1} · ${esc(n)}<small>${k}/${nSplits()} splits</small></button>`}).join('');
+  Q('.pad').forEach(p=>p.style.setProperty('--lc',col(sel)));
+  const k=S.marks.filter(m=>m.l==sel&&m.y=='split').length;
+  $('splitBtn').firstChild.textContent=k<nSplits()?`Split ${distOf(k)} m `:'Splits done ';
+  $('padL').firstChild.textContent=arms()?'Left hand ':'Arm pull ';
+  $('padR').firstChild.textContent=arms()?'Right hand ':'Arm pull ';
+  $('padHint').textContent=arms()?'Mark each hand entry with L or R (two per cycle). Mark a split when the head reaches each distance marker, and at the wall touch.':'Breaststroke and butterfly: mark each arm pull with L or R (one per cycle). Mark a split when the head reaches each distance marker, and at the wall touch.'}
+function renderLog(){
+  const rows=[...(S.gun!=null?[{id:0,l:-1,y:'gun',t:S.gun}]:[]),...S.marks.filter(m=>m.l<lanes())].sort((a,b)=>b.t-a.t||b.id-a.id).slice(0,400);
+  $('log').innerHTML=rows.length?rows.map(m=>`<tr data-t="${m.t}"><td>${tms(m.t)}</td><td>${frameOf(m.t)}</td><td>${m.l<0?'–':m.l+1}</td><td>${m.l<0?'All':`<span class="sw" style="--lc:${col(m.l)}"></span>${esc(S.names[m.l])}`}</td><td>${m.y=='gun'?'Start signal':EV[m.y]}</td><td><button data-del="${m.id}" aria-label="Delete mark">✕</button></td></tr>`).join(''):`<tr><td colspan="6" class="note">No marks yet.</td></tr>`}
+
+function renderStats(){
+  ST=S.names.map((_,i)=>laneStats(i));const A=arms(),cyc='cycles/min';
+  const head='<thead><tr><th>Distance</th>'+ST.map(s=>`<th><span class="sw" style="--lc:${col(s.l)}"></span>${esc(s.name)}</th>`).join('')+'</tr></thead>';
+  /* splits */
+  const fins=ST.map(s=>s.final).filter(fin).sort((a,b)=>a-b);
+  let b='<tr><td>Reaction</td>'+ST.map(s=>`<td>${fin(s.rt)?s.rt.toFixed(2)+' s':'–'}</td>`).join('')+'</tr>';
+  for(let i=0;i<nSplits();i++)b+=`<tr><td>${distOf(i)} m</td>`+ST.map(s=>{const g=s.segs[i];return g?`<td>${tsp(g.cum)}<small>${fin(g.seg)?'+'+g.seg.toFixed(2):''}</small></td>`:'<td>–</td>'}).join('')+'</tr>';
+  b+='<tr><td><b>Place</b></td>'+ST.map(s=>`<td><b>${fin(s.final)?fins.indexOf(s.final)+1:'–'}</b></td>`).join('')+'</tr>';
+  $('tSplits').innerHTML=head+'<tbody>'+b+'</tbody>';
+  if(tab=='speed'){
+    legend('lgSpeed',ST);
+    lineChart('chSpeed',ST.map(s=>({n:s.name,c:col(s.l),pts:s.segs.filter(g=>fin(g.v)).map(g=>[(g.d+g.d0)/2,g.v])})),{xmax:S.cfg.race,xl:'Distance (segment midpoint) · speed in m/s',fmt:v=>v.toFixed(2)+' m/s',tipT:x=>`Segment around ${x} m`,empty:'Mark the signal and splits to see speed'});
+    $('tSpeed').innerHTML='<thead><tr><th>Swimmer</th><th>Average m/s</th><th>Fastest segment</th><th>Slowest segment</th><th>2nd half vs 1st</th></tr></thead><tbody>'+ST.map(s=>{
+      const v=s.segs.filter(g=>fin(g.v));if(!v.length)return`<tr><td><span class="sw" style="--lc:${col(s.l)}"></span>${esc(s.name)}</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>`;
+      const mx=v.reduce((a,g)=>g.v>a.v?g:a),mn=v.reduce((a,g)=>g.v<a.v?g:a),half=S.cfg.race/2,h1=s.segs.filter(g=>g.d<=half),h2=s.segs.filter(g=>g.d>half);
+      const t1=h1.reduce((a,g)=>a+g.seg,0),t2=h2.reduce((a,g)=>a+g.seg,0),ok=h1.length&&h2.length&&h2[h2.length-1].d==S.cfg.race;
+      return`<tr><td><span class="sw" style="--lc:${col(s.l)}"></span>${esc(s.name)}</td><td>${f2(s.vAvg)}</td><td>${f2(mx.v)} <small>${mx.d0}–${mx.d} m</small></td><td>${f2(mn.v)} <small>${mn.d0}–${mn.d} m</small></td><td>${ok?(t2-t1>=0?'+':'−')+Math.abs(t2-t1).toFixed(2)+' s':'–'}</td></tr>`}).join('')+'</tbody>'}
+  if(tab=='strokes'){
+    legend('lgSR',ST);
+    lineChart('chSR',ST.map(s=>({n:s.name,c:col(s.l),pts:s.segs.filter(g=>fin(g.sr)).map(g=>[(g.d+g.d0)/2,g.sr])})),{xmax:S.cfg.race,xl:'Distance (segment midpoint) · stroke rate in cycles/min',fmt:v=>v.toFixed(1)+'/min',tipT:x=>`Segment around ${x} m`,empty:'Mark hand entries and splits to see stroke rate'});
+    $('tStrokes').innerHTML=`<thead><tr><th>Swimmer</th><th>Stroke rate</th><th>Dist/cycle</th><th>Stroke index</th><th>Cycles (est.)</th><th>Marked entries</th><th>Rhythm variation</th></tr></thead><tbody>`+ST.map(s=>`<tr><td><span class="sw" style="--lc:${col(s.l)}"></span>${esc(s.name)}</td><td>${f1(s.SR)} <small>${cyc}</small></td><td>${f2(s.DPC)} m</td><td>${f2(s.vAvg*s.DPC)}</td><td>${fin(s.final)&&fin(s.SR)?Math.round(s.final*s.SR/60):'–'}</td><td>${s.nH}</td><td>${fin(s.cv)?Math.round(s.cv)+'%':'–'}</td></tr>`).join('')+'</tbody>';
+    $('strokeNote').textContent=`Stroke rate comes from the typical gap between ${A?'hand entries (two per cycle)':'arm pulls (one per cycle)'}. Distance per cycle = segment speed ÷ stroke rate, so it stays correct when only part of a segment is marked; the overall figure leaves out the first segment, where the dive inflates it. Stroke index = average speed × distance per cycle; higher means faster swimming with less effort.`}
+  if(tab=='bk'){
+    const u=A?'strokes':'cycles';
+    const pat=n=>!fin(n)?'–':!A?(n==1?'Every cycle':'Every '+n+' cycles'):S.cfg.stroke=='back'?'Every '+n+' strokes':n%2?'Bilateral (alternating)':'One side';
+    const beat=k=>!fin(k)?'–':A?Math.max(2,Math.round(k/2)*2)+'-beat':k.toFixed(1)+' per cycle';
+    $('tBK').innerHTML=`<thead><tr><th>Swimmer</th><th>Breaths/min</th><th>${u[0].toUpperCase()+u.slice(1)} per breath</th><th>Pattern</th><th>Kicks/min</th><th>Kicks/cycle</th><th>Kick type</th></tr></thead><tbody>`+ST.map(s=>`<tr><td><span class="sw" style="--lc:${col(s.l)}"></span>${esc(s.name)}</td><td>${fin(s.bpm)?Math.round(s.bpm):'–'}</td><td>${fin(s.mode)?s.mode:'–'}</td><td>${pat(s.mode)}</td><td>${fin(s.kpm)?Math.round(s.kpm):'–'}</td><td>${f1(s.kpc)}</td><td>${beat(s.kpc)}</td></tr>`).join('')+'</tbody>'}
+  if(tab=='perf'){
+    $('cards').innerHTML=ST.map(s=>{if(!s.hasMarks)return`<div class="card" style="--lc:${col(s.l)}"><h3>${esc(s.name)}</h3><p class="note">No marks yet.</p></div>`;
+      const p=perf(s),rows=[['Speed',p.c.speed],['Tempo',p.c.tempo],['Efficiency',p.c.eff],['Breathing',p.c.breath],['Kick',p.c.kick]];
+      return`<div class="card" style="--lc:${col(s.l)}"><h3>Lane ${s.l+1} · ${esc(s.name)}</h3><div class="sc"><b>${fin(p.score)?Math.round(p.score):'–'}</b><div class="lv">${p.lvl}<small>${fin(p.q)?Math.round(p.q*100)+'% of world-class pace'+(p.proj?', from splits so far':''):'Mark splits to rate speed'}</small></div></div>`+
+      rows.map(([n,v])=>`<div class="meter ${fin(v)?'':'na'}"><span>${n}</span><span class="tr"><i style="width:${fin(v)?v:0}%;background:${v>=75?'var(--good)':v>=45?'var(--warn)':'var(--bad)'}"></i></span><b>${fin(v)?Math.round(v):'–'}</b></div>`).join('')+
+      `<ul>${(p.tips.length?p.tips:['Everything measured sits inside the target ranges.']).map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`}).join('')}
+  if(tab=='data'&&document.activeElement!==$('csv'))$('csv').value=toCSV()}
+
+function render(){
+  $('sampNote').hidden=!S.sample;
+  $('sigOut').textContent=S.gun!=null?`Signal at ${tms(S.gun)} · frame ${frameOf(S.gun)}`:'Not marked yet';
+  renderLanes();renderLog();renderStats();save()}
+
+/* ---------- CSV ---------- */
+function toCSV(){return'lane,event,time_s\n'+[...(S.gun!=null?[`0,signal,${S.gun.toFixed(3)}`]:[]),...S.marks.slice().sort((a,b)=>a.t-b.t).map(m=>`${m.l+1},${m.y},${m.t.toFixed(3)}`)].join('\n')}
+function fromCSV(txt){let n=0;txt.split(/\r?\n/).forEach(line=>{const [a,b,c]=line.split(',').map(x=>(x||'').trim());const l=parseInt(a),t=parseFloat(c),y=(b||'').toLowerCase();
+  if(!fin(t)||!fin(l))return;if(l==0&&y=='signal'){S.gun=t;n++;return}
+  const map={start:'start',split:'split',l:'L',r:'R',b:'b',breath:'b',k:'k',kick:'k'};const yy=map[y];if(yy&&l>=1&&l<=8){S.marks.push({id:nextId++,l:l-1,y:yy,t});n++}});
+  const need=Math.max(0,...S.marks.map(m=>m.l+1));while(S.names.length<need)S.names.push('Lane '+(S.names.length+1));
+  S.sample=false;$('names').value=S.names.join('\n');render();toast(n?n+' rows added':'No valid rows found')}
+
+/* ---------- sample ---------- */
+function makeSample(){
+  let r=5;const rnd=()=>(r=(r*16807)%2147483647)/2147483647-.5,marks=[],gun=1.2;
+  [[50.8,50,4,.66],[52.6,48,3,.71],[55.1,45,2,.69]].forEach(([T,sr,ebr,rt],l)=>{
+    const add=(y,t)=>marks.push({id:nextId++,l,y,t:Math.round(t*30)/30});
+    const st=gun+rt;add('start',st);let c=gun;const sp=[];
+    [.215,.27,.247,.268].forEach(f=>{c+=T*f;sp.push(c);add('split',c)});
+    const iv=60/(sr*2);let n=0;
+    [[st+4.6,sp[1]-.3],[sp[1]+3.0,sp[3]-.25]].forEach(([a,b],si)=>{const v=iv*(1+si*.04);for(let t=a;t<b;t+=v){const x=t+rnd()*.04;add(n%2?'R':'L',x);if(n%ebr==ebr-1)add('b',x+.1);n++}});
+    [[sp[0]+1,14],[sp[2]+1,14]].forEach(([a,k],j)=>{const kv=iv/3*(1+j*.04);for(let i=0;i<k;i++)add('k',a+i*kv+rnd()*.015)})});
+  return{gun,marks}}
+function loadSample(){S.cfg={stroke:'free',race:100,pool:50,split:25,fps:30,cat:'m'};S.names=['Swimmer A','Swimmer B','Swimmer C'];const d=makeSample();S.gun=d.gun;S.marks=d.marks;S.sample=true;sw0=null;syncInputs()}
+
+/* ---------- persistence ---------- */
+function save(){try{localStorage.setItem('swimRace1',JSON.stringify(S))}catch(e){}}
+function load(){try{const d=JSON.parse(localStorage.getItem('swimRace1'));if(!d||!Array.isArray(d.marks)||!Array.isArray(d.names))return false;
+  const c=d.cfg||{};S.cfg={stroke:REF[c.stroke]?c.stroke:'free',race:[50,100,200,400,800,1500].includes(+c.race)?+c.race:100,pool:+c.pool==25?25:50,split:[5,10,25,50].includes(+c.split)?+c.split:25,fps:[24,25,30,50,60].includes(+c.fps)?+c.fps:30,cat:c.cat=='w'?'w':'m'};
+  S.names=d.names.map(String).slice(0,8);if(!S.names.length)S.names=['Lane 1'];S.gun=fin(d.gun)?d.gun:null;S.sample=!!d.sample;
+  S.marks=d.marks.filter(m=>fin(m.t)&&fin(m.l)&&EV[m.y]).map(m=>({id:nextId++,l:m.l,y:m.y,t:m.t}));return true}catch(e){return false}}
+function syncInputs(){['stroke','race','pool','split','fps','cat'].forEach(k=>$(k).value=String(S.cfg[k]));$('names').value=S.names.join('\n');if(sel>=lanes())sel=0}
+
+/* ---------- video ---------- */
+function setVid(on){hasVid=on;$('stage').classList.toggle('v',on);Q('[data-v]').forEach(b=>b.disabled=!on);if(!on){vid.pause();sw0=null}}
+$('file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;if(S.sample)clearAll(true);vid.src=URL.createObjectURL(f);vid.playbackRate=+$('speed').value;setVid(true);render();toast('Video loaded. Mark the start signal first.')});
+vid.addEventListener('play',()=>$('play').firstChild.textContent='Pause ');vid.addEventListener('pause',()=>$('play').firstChild.textContent='Play ');
+$('play').onclick=()=>vid.paused?vid.play().catch(()=>{}):vid.pause();
+Q('[data-j]').forEach(b=>b.onclick=()=>{vid.currentTime=Math.max(0,vid.currentTime+ +b.dataset.j)});
+const step=d=>{vid.pause();vid.currentTime=Math.max(0,(frameOf(vid.currentTime)+d)/S.cfg.fps+.0001)};
+Q('[data-fr]').forEach(b=>b.onclick=()=>step(+b.dataset.fr));
+$('speed').onchange=e=>vid.playbackRate=+e.target.value;
+$('mute').onclick=()=>{vid.muted=!vid.muted;$('mute').setAttribute('aria-pressed',vid.muted)};
+$('ptA').onclick=()=>{ptA=vid.currentTime;$('ptA').textContent='A '+tms(ptA)};
+$('ptB').onclick=()=>{ptB=vid.currentTime;$('ptB').textContent='B '+tms(ptB)};
+$('loop').onclick=()=>{const on=$('loop').getAttribute('aria-pressed')!='true';$('loop').setAttribute('aria-pressed',on);if(on&&!(ptA!=null&&ptB>ptA))toast('Set Point A before Point B to loop')};
+$('toGun').onclick=()=>{if(S.gun==null){toast('Mark the start signal first');return}vid.pause();vid.currentTime=S.gun};
+$('unload').onclick=()=>{vid.removeAttribute('src');vid.load();setVid(false)};
+function tick(){const t=hasVid?vid.currentTime:(sw0==null?0:(performance.now()-sw0)/1000);
+  $('clock').textContent=(hasVid?'':'Stopwatch ')+tms(t)+' · frame '+frameOf(t);
+  if(hasVid&&$('loop').getAttribute('aria-pressed')=='true'&&ptA!=null&&ptB>ptA&&t>=ptB)vid.currentTime=ptA;
+  requestAnimationFrame(tick)}
+requestAnimationFrame(tick);
+
+/* ---------- controls ---------- */
+['stroke','race','pool','split','cat'].forEach(k=>$(k).onchange=e=>{S.cfg[k]=k=='stroke'||k=='cat'?e.target.value:+e.target.value;S.sample=false;render()});
+$('fps').onchange=e=>{S.cfg.fps=+e.target.value;render()};
+$('saveNames').onclick=()=>{const n=$('names').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,8);S.names=n.length?n:['Lane 1'];if(sel>=lanes())sel=0;render();toast('Names saved')};
+$('markGun').onclick=markGun;$('clrGun').onclick=()=>{S.gun=null;render()};
+$('lanes').addEventListener('click',e=>{const b=e.target.closest('[data-l]');if(b){sel=+b.dataset.l;renderLanes()}});
+Q('.pad').forEach(p=>{p.addEventListener('pointerdown',e=>{e.preventDefault();mark(sel,p.dataset.m)});p.addEventListener('click',e=>{if(e.detail===0)mark(sel,p.dataset.m)})});
+$('undo').onclick=undo;
+$('clrLane').onclick=()=>{S.marks=S.marks.filter(m=>m.l!=sel);render();toast('Lane '+(sel+1)+' cleared')};
+$('log').addEventListener('click',e=>{const d=e.target.closest('[data-del]');if(d){const id=+d.dataset.del;if(id===0)S.gun=null;else S.marks=S.marks.filter(m=>m.id!==id);render();return}
+  const r=e.target.closest('tr[data-t]');if(r&&hasVid){vid.pause();vid.currentTime=+r.dataset.t}});
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;tab=b.dataset.t;Q('#tabs [data-t]').forEach(x=>x.setAttribute('aria-selected',x==b));Q('[data-p]').forEach(p=>p.hidden=p.dataset.p!=tab);renderStats()});
+$('copy').onclick=()=>{const t=$('csv');t.value=toCSV();navigator.clipboard.writeText(t.value).then(()=>toast('CSV copied'),()=>{t.select();toast('Press Ctrl+C or Cmd+C to copy')})};
+$('csvFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;f.text().then(fromCSV);e.target.value=''});
+$('impText').onclick=()=>{const t=$('csv').value;$('csv').blur();fromCSV(t)};
+$('clearAll').onclick=()=>{clearAll();toast('All marks cleared')};
+$('clearAll2').onclick=()=>{clearAll();toast('Sample cleared. Load a video or start marking.')};
+document.addEventListener('keydown',e=>{
+  if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName))return;
+  const k=e.key.toLowerCase(),dg=/^Digit([1-8])$/.exec(e.code);
+  if(dg){e.preventDefault();const l=+dg[1]-1;if(l>=lanes())return;if(e.shiftKey)mark(l,'start');else{sel=l;renderLanes()}return}
+  if(k==' '&&hasVid){e.preventDefault();$('play').click();return}
+  if(k=='arrowleft'||k=='arrowright'){if(!hasVid)return;e.preventDefault();const d=k=='arrowleft'?-1:1;if(e.shiftKey)vid.currentTime=Math.max(0,vid.currentTime+d);else step(d);return}
+  const map={g:'gun',s:'start',enter:'split',l:'L',r:'R',b:'b',k:'k',z:'undo'};const a=map[k];if(!a)return;
+  if(k=='enter'&&e.target.tagName=='BUTTON')return;
+  e.preventDefault();if(a=='gun')markGun();else if(a=='undo')undo();else mark(sel,a)});
+
+if(!load())loadSample();
+syncInputs();setVid(false);
+const ro=new ResizeObserver(()=>renderStats());ro.observe($('chSpeed'));ro.observe($('chSR'));
+render();
+}
+</script>
+</body>
+</html>
